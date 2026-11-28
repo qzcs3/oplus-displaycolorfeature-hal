@@ -3,9 +3,11 @@
 #include <android/binder_stability.h>
 #include <android/log.h>
 #include "DisplayColorFeatureService.h"
+#include "debug_log.h"
 
 #define LOG_TAG "DisplayColorFeatureHal"
-#define ALOGI(...) __android_log_print(ANDROID_LOG_INFO, LOG_TAG, __VA_ARGS__)
+#define ALOGI(...) \
+    do { if (rianixia_debug::debug_enabled()) __android_log_print(ANDROID_LOG_INFO, LOG_TAG, __VA_ARGS__); } while (0)
 #define ALOGE(...) __android_log_print(ANDROID_LOG_ERROR, LOG_TAG, __VA_ARGS__)
 
 using aidl::vendor::oplus::hardware::displaycolorfeature::DisplayColorFeatureService;
@@ -19,7 +21,6 @@ int main(int /* argc */, char** /* argv */) {
 
     auto service = ndk::SharedRefBase::make<DisplayColorFeatureService>();
     auto binder = service->asBinder();
-    ALOGI("service=%p, binder=%p", service.get(), binder.get());
     if (binder.get() != nullptr) {
         AIBinder_forceDowngradeToSystemStability(binder.get());
     }

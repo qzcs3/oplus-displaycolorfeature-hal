@@ -12,8 +12,11 @@
 #include <cinttypes>
 #include <sys/system_properties.h>
 
+#include "debug_log.h"
+
 #define LOG_TAG "DisplayColorFeatureHal"
-#define ALOGI(...) __android_log_print(ANDROID_LOG_INFO, LOG_TAG, __VA_ARGS__)
+#define ALOGI(...) \
+    do { if (rianixia_debug::debug_enabled()) __android_log_print(ANDROID_LOG_INFO, LOG_TAG, __VA_ARGS__); } while (0)
 #define ALOGW(...) __android_log_print(ANDROID_LOG_WARN, LOG_TAG, __VA_ARGS__)
 #define ALOGE(...) __android_log_print(ANDROID_LOG_ERROR, LOG_TAG, __VA_ARGS__)
 

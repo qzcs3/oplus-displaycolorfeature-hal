@@ -36,3 +36,15 @@ NDK=/path/to/android-ndk ROM_TREE=/path/to/rom PLATFORM_INC=/path/to/include_pla
 ```
 
 Output is written to `build/vendor.oplus.hardware.displaycolorfeature-service`.
+
+## Debug logging
+
+Verbose logging is off by default. All DEBUG/INFO/VERBOSE log output is gated
+by `persist.sys.rianixia.debug`; the vendor alias
+`persist.vendor.rianixia.debug` takes precedence when set. `1` or `true`
+enables it, unset/`0`/`false` keeps logcat quiet:
+
+    adb shell setprop persist.sys.rianixia.debug 1
+
+Restart the service after changing the property. ERROR/WARN logs for genuine
+failures remain unconditional.
