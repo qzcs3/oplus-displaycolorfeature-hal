@@ -1,21 +1,15 @@
 #pragma once
 
 #include <aidl/vendor/oplus/hardware/displaycolorfeature/BnDisplayColorFeature.h>
-#include <vector>
-#include <string>
-#include <thread>
-#include <mutex>
 
-namespace aidl {
-namespace vendor {
-namespace oplus {
-namespace hardware {
-namespace displaycolorfeature {
+#include "DisplayColorCore.h"
 
-class DisplayColorFeatureService : public BnDisplayColorFeature {
+namespace aidl::vendor::oplus::hardware::displaycolorfeature {
+
+class DisplayColorFeatureService final : public BnDisplayColorFeature {
 public:
-    DisplayColorFeatureService();
-    virtual ~DisplayColorFeatureService();
+    explicit DisplayColorFeatureService(oplus_displaycolor::ColorSysfsPaths paths = {});
+    ~DisplayColorFeatureService() override = default;
 
     ::ndk::ScopedAStatus getDisplayColorFeatureValue(
         DisplayColorFeatureType in_type,
@@ -28,15 +22,7 @@ public:
         int32_t* _aidl_return) override;
 
 private:
-    static void applyColorTuneAsync(DisplayColorFeatureType type, const std::vector<int32_t>& values, uint64_t seq);
-    static void executeSurfaceFlingerTransform(bool enable, const float matrix[16]);
-    static void calculateMatrixFromParams(const std::vector<int32_t>& values, float matrix[16]);
-    static void applySharpness(int p4_sharpness);
-    static bool loadMatrixFromXml(const std::string& path, float matrix[16]);
+    oplus_displaycolor::DisplayColorCore core_;
 };
 
-}  // namespace displaycolorfeature
-}  // namespace hardware
-}  // namespace oplus
-}  // namespace vendor
-}  // namespace aidl
+}  // namespace aidl::vendor::oplus::hardware::displaycolorfeature

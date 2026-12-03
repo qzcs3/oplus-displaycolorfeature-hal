@@ -1,0 +1,60 @@
+; Reference SELinux CIL fragment for Samsung Galaxy A52s 5G (plat_sepolicy_vers=30.0)
+; Stage into target/vendor/etc/selinux/{vendor_sepolicy.cil,vendor_service_contexts,vendor_file_contexts}
+; ONLY when explicitly approved for vendor.img integration.
+;
+; Note: hal_displaycolorfeature / hal_displaycolorfeature_client / hal_displaycolorfeature_server
+; are ALREADY declared in system_ext_sepolicy.cil — do NOT re-declare those typeattributes here.
+;
+; --- vendor_service_contexts ---
+; vendor.oplus.hardware.displaycolorfeature.IDisplayColorFeature/default u:object_r:oplus_hal_displaycolor_service:s0
+;
+; --- vendor_file_contexts ---
+; /(vendor|system/vendor|odm)/bin/hw/vendor\.oplus\.hardware\.displaycolorfeature-service u:object_r:oplus_hal_displaycolorfeature_exec:s0
+;
+; --- vendor_sepolicy.cil ---
+; === HAL-M7b: OPlus DisplayColorFeature AIDL HAL (V1) ===
+(type oplus_hal_displaycolorfeature)
+(roletype object_r oplus_hal_displaycolorfeature)
+(type oplus_hal_displaycolorfeature_exec)
+(roletype object_r oplus_hal_displaycolorfeature_exec)
+(type oplus_hal_displaycolor_service)
+(roletype object_r oplus_hal_displaycolor_service)
+
+(typeattributeset domain (oplus_hal_displaycolorfeature))
+(typeattributeset halserverdomain (oplus_hal_displaycolorfeature))
+(typeattributeset mlstrustedsubject (oplus_hal_displaycolorfeature))
+(typeattributeset hal_displaycolorfeature (oplus_hal_displaycolorfeature))
+(typeattributeset hal_displaycolorfeature_server (oplus_hal_displaycolorfeature))
+(typeattributeset hal_displaycolorfeature_client (surfaceflinger_30_0 system_server_30_0 system_app_30_0 platform_app_30_0 shell_30_0 dumpstate_30_0))
+(typeattributeset file_type (oplus_hal_displaycolorfeature_exec))
+(typeattributeset exec_type (oplus_hal_displaycolorfeature_exec))
+(typeattributeset vendor_file_type (oplus_hal_displaycolorfeature_exec))
+(typeattributeset hal_service_type (oplus_hal_displaycolor_service))
+(typeattributeset vendor_service (oplus_hal_displaycolor_service))
+(typeattributeset service_manager_type (oplus_hal_displaycolor_service))
+
+; Init domain transition
+(allow init_30_0 oplus_hal_displaycolorfeature_exec (file (read getattr map execute open)))
+(allow init_30_0 oplus_hal_displaycolorfeature (process (transition siginh rlimitinh)))
+(dontaudit init_30_0 oplus_hal_displaycolorfeature (process (noatsecure)))
+(allow oplus_hal_displaycolorfeature oplus_hal_displaycolorfeature_exec (file (read getattr map execute open entrypoint)))
+(typetransition init_30_0 oplus_hal_displaycolorfeature_exec process oplus_hal_displaycolorfeature)
+
+; ServiceManager & Binder IPC
+(allow hal_displaycolorfeature_server oplus_hal_displaycolor_service (service_manager (add find)))
+(allow hal_displaycolorfeature_client oplus_hal_displaycolor_service (service_manager (find)))
+(dontaudit untrusted_app_30_0 oplus_hal_displaycolor_service (service_manager (find)))
+(allow hal_displaycolorfeature_client hal_displaycolorfeature_server (binder (call transfer)))
+(allow hal_displaycolorfeature_server hal_displaycolorfeature_client (binder (transfer)))
+(allow hal_displaycolorfeature_client hal_displaycolorfeature_server (fd (use)))
+(allow hal_displaycolorfeature_server servicemanager_30_0 (binder (call transfer)))
+(allow servicemanager_30_0 hal_displaycolorfeature_server (binder (call transfer)))
+(allow servicemanager_30_0 hal_displaycolorfeature_server (dir (search)))
+(allow servicemanager_30_0 hal_displaycolorfeature_server (file (read open)))
+(allow servicemanager_30_0 hal_displaycolorfeature_server (process (getattr)))
+
+; Verified A52s SM7325 mDNIe sysfs access (live ls -lZ on R5CR9221AAW)
+(allow oplus_hal_displaycolorfeature sysfs_30_0 (dir (search read open getattr)))
+(allow oplus_hal_displaycolorfeature sysfs_30_0 (lnk_file (read getattr)))
+(allow oplus_hal_displaycolorfeature sysfs_app_writable (dir (search read open getattr)))
+(allow oplus_hal_displaycolorfeature sysfs_app_writable (file (read write open getattr)))
