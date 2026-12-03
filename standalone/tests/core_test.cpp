@@ -49,9 +49,13 @@ int main() {
     writeFile(tmp / "mdnie/scenario", "0\n");
     writeFile(tmp / "mdnie/whiteRGB", "0 0 0\n");
     writeFile(tmp / "mdnie/bypass", "0\n");
+    writeFile(tmp / "drm/dpms", "On\n");
+    writeFile(tmp / "backlight/actual_brightness", "180\n");
 
     ColorSysfsPaths paths;
     paths.mdnieDir = (tmp / "mdnie").string();
+    paths.drmDir = (tmp / "drm").string();
+    paths.backlightDir = (tmp / "backlight").string();
     DisplayColorCore core(paths);
 
     // 1. Unknown feature type rejection + length preservation.
@@ -113,11 +117,17 @@ int main() {
         CHECK(readFile(tmp / "mdnie/whiteRGB") == "0 0 0");
     }
 
-    // 5. POST_BLEND_GC (6), CLSTC (20..24, 30), SF_SHARPNESS (0x1000) round-trip.
+    // 5. POST_BLEND_GC (6) 8-int RGB gain payload (does NOT touch mdnie/bypass),
+    //    CLSTC (20..24, 30), SF_SHARPNESS (0x1000) round-trip.
     {
         writeFile(tmp / "mdnie/bypass", "1\n");
         CHECK(core.setFeatureValue(ColorType::POST_BLEND_GC, {0}) == 0);
-        CHECK(readFile(tmp / "mdnie/bypass") == "0");
+        CHECK(readFile(tmp / "mdnie/bypass") == "1");  // GC disable must not clobber bypass
+
+        CHECK(core.setFeatureValue(ColorType::POST_BLEND_GC, {1, 1, 100, 80, 60, 0, 0, 0}) == 0);
+        CHECK(readFile(tmp / "mdnie/whiteRGB") == "0 -50 -100");
+        CHECK(core.setFeatureValue(ColorType::POST_BLEND_GC, {1, 0, 100, 100, 100, 0, 0, 0}) == 0);
+        CHECK(readFile(tmp / "mdnie/whiteRGB") == "0 0 0");
 
         CHECK(core.setFeatureValue(ColorType::CLSTC_DETAIL_ENHANCER, {1, 50}) == 0);
         CHECK(core.setFeatureValue(ColorType::SF_SHARPNESS, {40}) == 0);
@@ -132,6 +142,59 @@ int main() {
         out.clear();
         CHECK(core.getFeatureValue(ColorType::CLSTC_DETAIL_ENHANCER, &out) == 0 &&
               out.size() == 2 && out[0] == 1 && out[1] == 50);
+    }
+
+    // 6. POST_BLEND_PA with displayId=0 (inValues[0] == 0) + whiteRGB arbitration.
+    {
+        // Enable LocalEyecare (GAMUT 4-int) first.
+        CHECK(core.setFeatureValue(ColorType::POST_BLEND_GAMUT, {1, 1000, 900, 600}) == 0);
+        CHECK(readFile(tmp / "mdnie/whiteRGB") == "0 -25 -100");
+
+        // Enable PA with inValues[0] == 0 (donor OplusStc checks size == 7, not values[0] == 1).
+        CHECK(core.setFeatureValue(ColorType::POST_BLEND_PA, {0, 1, 50, 0, 0, 0, 0}) == 0);
+        CHECK(readFile(tmp / "mdnie/scenario") == "11");
+        CHECK(readFile(tmp / "mdnie/whiteRGB") == "0 -35 -130");
+
+        // Disabling PA must preserve LocalEyecare's whiteRGB offset instead of zeroing it!
+        CHECK(core.setFeatureValue(ColorType::POST_BLEND_PA, {0, 0, 0, 0, 0, 0, 0}) == 0);
+        CHECK(readFile(tmp / "mdnie/scenario") == "0");
+        CHECK(readFile(tmp / "mdnie/whiteRGB") == "0 -25 -100");
+
+        // Disabling PCC must also preserve LocalEyecare's whiteRGB offset.
+        CHECK(core.setFeatureValue(ColorType::POST_BLEND_PCC, {0}) == 0);
+        CHECK(readFile(tmp / "mdnie/whiteRGB") == "0 -25 -100");
+
+        // Now disabling LocalEyecare restores neutral.
+        CHECK(core.setFeatureValue(ColorType::POST_BLEND_GAMUT, {0, 1000, 1000, 1000}) == 0);
+        CHECK(readFile(tmp / "mdnie/whiteRGB") == "0 0 0");
+    }
+
+    // 7. Screen-off dpms guard: when dpms == Off, state is tracked but mDNIe sysfs is untouched.
+    {
+        writeFile(tmp / "mdnie/mode", "4\n");
+        writeFile(tmp / "mdnie/scenario", "0\n");
+        writeFile(tmp / "mdnie/whiteRGB", "0 0 0\n");
+        writeFile(tmp / "drm/dpms", "Off\n");
+        writeFile(tmp / "backlight/actual_brightness", "0\n");
+
+        CHECK(core.setFeatureValue(ColorType::POST_BLEND_GAMUT, {1, 1000, 800, 600}) == 0);
+        CHECK(readFile(tmp / "mdnie/whiteRGB") == "0 0 0");
+        CHECK(core.setFeatureValue(ColorType::POST_BLEND_GAMUT, {1}) == 0);
+        CHECK(readFile(tmp / "mdnie/mode") == "4");
+        CHECK(core.setFeatureValue(ColorType::POST_BLEND_PA, {1, 1, 50, 0, 0, 0, 0}) == 0);
+        CHECK(readFile(tmp / "mdnie/scenario") == "0");
+
+        // State was still tracked for read-back.
+        std::vector<int32_t> out;
+        CHECK(core.getFeatureValue(ColorType::POST_BLEND_PA, &out) == 0 &&
+              out.size() == 7 && out[1] == 1 && out[2] == 50);
+
+        // Clean up tracked state with screen back On.
+        writeFile(tmp / "drm/dpms", "On\n");
+        writeFile(tmp / "backlight/actual_brightness", "180\n");
+        CHECK(core.setFeatureValue(ColorType::POST_BLEND_GAMUT, {0, 1000, 1000, 1000}) == 0);
+        CHECK(core.setFeatureValue(ColorType::POST_BLEND_PA, {1, 0, 0, 0, 0, 0, 0}) == 0);
+        CHECK(readFile(tmp / "mdnie/whiteRGB") == "0 0 0");
     }
 
     fs::remove_all(tmp);

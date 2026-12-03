@@ -78,37 +78,75 @@ int32_t DisplayColorCore::mapGamutToMdnieMode(int32_t gamutMode) {
     }
 }
 
-void DisplayColorCore::writeWhiteRgbLocked(const std::string& rgb) {
-    (void)writeSysfsString(joinPath(paths_.mdnieDir, "whiteRGB"), rgb);
+bool DisplayColorCore::isPanelOnLocked() const {
+    std::string dpms;
+    if (readSysfsString(joinPath(paths_.drmDir, "dpms"), &dpms) == 0) {
+        if (dpms == "On") {
+            return true;
+        }
+        if (dpms == "Off") {
+            return false;
+        }
+    }
+    std::string ab;
+    int32_t val = 0;
+    if (readSysfsString(joinPath(paths_.backlightDir, "actual_brightness"), &ab) == 0 &&
+        parseStrictInt(ab, &val)) {
+        return val > 0;
+    }
+    return false;
+}
+
+void DisplayColorCore::writeMdnieLocked(const char* leaf, const std::string& val) {
+    if (!isPanelOnLocked()) {
+        // Samsung A52s SDE mDNIe logs "Panel is not ready. Panel State(0)" when dpms == Off.
+        return;
+    }
+    (void)writeSysfsString(joinPath(paths_.mdnieDir, leaf), val);
+}
+
+void DisplayColorCore::flushWhiteRgbLocked() {
+    int32_t r = std::clamp(pccOffset_.r + paOffset_.r + gcOffset_.r + gamutOffset_.r, -250, 0);
+    int32_t g = std::clamp(pccOffset_.g + paOffset_.g + gcOffset_.g + gamutOffset_.g, -250, 0);
+    int32_t b = std::clamp(pccOffset_.b + paOffset_.b + gcOffset_.b + gamutOffset_.b, -250, 0);
+    char buf[48];
+    std::snprintf(buf, sizeof(buf), "%d %d %d", r, g, b);
+    writeMdnieLocked("whiteRGB", buf);
 }
 
 void DisplayColorCore::applyPccLocked(const std::vector<int32_t>& inValues) {
     if (inValues.empty() || inValues[0] == 0) {
-        writeWhiteRgbLocked("0 0 0");
+        pccOffset_ = {};
+        flushWhiteRgbLocked();
         return;
     }
     if (inValues.size() >= 4) {
-        writeWhiteRgbLocked(mapRgbMilliToWhiteRgb(inValues[1], inValues[2], inValues[3]));
+        pccOffset_.r = milliToMdnieOffset(inValues[1]);
+        pccOffset_.g = milliToMdnieOffset(inValues[2]);
+        pccOffset_.b = milliToMdnieOffset(inValues[3]);
+        flushWhiteRgbLocked();
     }
 }
 
 void DisplayColorCore::applyPaLocked(const std::vector<int32_t>& inValues) {
-    // Game Color Space layout from OplusFeatureGameColorSpace.java:
-    //   [1, status, hue(-100..100), sat(-50..50), contrast(-12..12), bright(-100..100), sharp(-100..100)]
+    // Game Color Space layout from OplusFeatureGameColorSpace.java & donor OplusStc::setStcFeatureValue:
+    //   [flag/displayId, status, hue(-100..100), sat(-50..50), contrast(-12..12), bright(-100..100), sharp(-100..100)]
     if (inValues.empty()) {
-        (void)writeSysfsString(joinPath(paths_.mdnieDir, "scenario"), "0");
-        writeWhiteRgbLocked("0 0 0");
+        writeMdnieLocked("scenario", "0");
+        paOffset_ = {};
+        flushWhiteRgbLocked();
         return;
     }
-    if (inValues.size() >= 7 && inValues[0] == 1) {
+    if (inValues.size() >= 7) {
         const int32_t status = inValues[1];
         if (status == 0) {
-            (void)writeSysfsString(joinPath(paths_.mdnieDir, "scenario"), "0");
-            writeWhiteRgbLocked("0 0 0");
+            writeMdnieLocked("scenario", "0");
+            paOffset_ = {};
+            flushWhiteRgbLocked();
             return;
         }
         // Samsung mDNIe content mode 11 = GAME_MODE (verified in SemMdnieManagerService.java).
-        (void)writeSysfsString(joinPath(paths_.mdnieDir, "scenario"), "11");
+        writeMdnieLocked("scenario", "11");
         // Apply subtle monotonic warm/cool whiteRGB shift from tone(hue=inValues[2]) & bright(inValues[5]).
         const int32_t hue = std::clamp(inValues[2], -100, 100);
         const int32_t bright = std::clamp(inValues[5], -100, 100);
@@ -126,36 +164,59 @@ void DisplayColorCore::applyPaLocked(const std::vector<int32_t>& inValues) {
             gOff -= dim;
             bOff -= dim;
         }
-        rOff = std::clamp(rOff, -250, 0);
-        gOff = std::clamp(gOff, -250, 0);
-        bOff = std::clamp(bOff, -250, 0);
-        char buf[48];
-        std::snprintf(buf, sizeof(buf), "%d %d %d", rOff, gOff, bOff);
-        writeWhiteRgbLocked(buf);
+        paOffset_.r = std::clamp(rOff, -250, 0);
+        paOffset_.g = std::clamp(gOff, -250, 0);
+        paOffset_.b = std::clamp(bOff, -250, 0);
+        flushWhiteRgbLocked();
         return;
     }
     // Generic PA toggle ([0] disable / [1] enable).
-    (void)writeSysfsString(joinPath(paths_.mdnieDir, "scenario"),
-                           inValues[0] != 0 ? "1" : "0");
+    writeMdnieLocked("scenario", inValues[0] != 0 ? "1" : "0");
+}
+
+void DisplayColorCore::applyGcLocked(const std::vector<int32_t>& inValues) {
+    // Donor OplusStc::setStcFeatureValue (type == 6, size == 8):
+    //   [mode, enable, rGain(100), gGain(100), bGain(100), rOff, gOff, bOff]
+    if (inValues.size() == 8) {
+        if (inValues[1] == 0) {
+            gcOffset_ = {};
+        } else {
+            gcOffset_.r = milliToMdnieOffset(std::clamp(inValues[2], 0, 100) * 10);
+            gcOffset_.g = milliToMdnieOffset(std::clamp(inValues[3], 0, 100) * 10);
+            gcOffset_.b = milliToMdnieOffset(std::clamp(inValues[4], 0, 100) * 10);
+        }
+        flushWhiteRgbLocked();
+        return;
+    }
+    if (inValues.empty() || inValues[0] == 0) {
+        if (gcOffset_.r != 0 || gcOffset_.g != 0 || gcOffset_.b != 0) {
+            gcOffset_ = {};
+            flushWhiteRgbLocked();
+        }
+    }
 }
 
 void DisplayColorCore::applyGamutLocked(const std::vector<int32_t>& inValues) {
     if (inValues.empty()) {
-        writeWhiteRgbLocked("0 0 0");
+        gamutOffset_ = {};
+        flushWhiteRgbLocked();
         return;
     }
     // Donor LocalEyecare::setStcFeatureValue layout: [enable, r*1000, g*1000, b*1000] (4 ints).
     if (inValues.size() == 4) {
         if (inValues[0] == 0) {
-            writeWhiteRgbLocked("0 0 0");
+            gamutOffset_ = {};
         } else {
-            writeWhiteRgbLocked(mapRgbMilliToWhiteRgb(inValues[1], inValues[2], inValues[3]));
+            gamutOffset_.r = milliToMdnieOffset(inValues[1]);
+            gamutOffset_.g = milliToMdnieOffset(inValues[2]);
+            gamutOffset_.b = milliToMdnieOffset(inValues[3]);
         }
+        flushWhiteRgbLocked();
         return;
     }
     // Single-int gamut mode selection.
     const int32_t mdnieMode = mapGamutToMdnieMode(inValues[0]);
-    (void)writeSysfsString(joinPath(paths_.mdnieDir, "mode"), std::to_string(mdnieMode));
+    writeMdnieLocked("mode", std::to_string(mdnieMode));
 }
 
 int32_t DisplayColorCore::getFeatureValue(int32_t type, std::vector<int32_t>* outValues) {
@@ -211,9 +272,7 @@ int32_t DisplayColorCore::setFeatureValue(int32_t type, const std::vector<int32_
             applyGamutLocked(inValues);
             break;
         case ColorType::POST_BLEND_GC:
-            if (!inValues.empty() && inValues[0] == 0) {
-                (void)writeSysfsString(joinPath(paths_.mdnieDir, "bypass"), "0");
-            }
+            applyGcLocked(inValues);
             break;
         case ColorType::POST_BLEND_DE:
         case ColorType::CLSTC_DETAIL_ENHANCER:

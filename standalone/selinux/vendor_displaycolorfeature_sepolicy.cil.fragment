@@ -53,8 +53,11 @@
 (allow servicemanager_30_0 hal_displaycolorfeature_server (file (read open)))
 (allow servicemanager_30_0 hal_displaycolorfeature_server (process (getattr)))
 
-; Verified A52s SM7325 mDNIe sysfs access (live ls -lZ on R5CR9221AAW)
+; Verified A52s SM7325 mDNIe & DRM/backlight screen-state sysfs access (live ls -lZ on R5CR9221AAW)
 (allow oplus_hal_displaycolorfeature sysfs_30_0 (dir (search read open getattr)))
 (allow oplus_hal_displaycolorfeature sysfs_30_0 (lnk_file (read getattr)))
+(allow oplus_hal_displaycolorfeature sysfs_30_0 (file (read open getattr)))
 (allow oplus_hal_displaycolorfeature sysfs_app_writable (dir (search read open getattr)))
 (allow oplus_hal_displaycolorfeature sysfs_app_writable (file (read write open getattr)))
+(allow oplus_hal_displaycolorfeature vendor_sysfs_graphics (dir (search read open getattr)))
+(allow oplus_hal_displaycolorfeature vendor_sysfs_graphics (file (read open getattr)))

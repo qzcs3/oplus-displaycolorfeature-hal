@@ -1,6 +1,9 @@
 #include "SysfsIo.h"
 
+#include <cctype>
 #include <cerrno>
+#include <climits>
+#include <cstdlib>
 #include <fcntl.h>
 #include <unistd.h>
 
@@ -82,6 +85,33 @@ int writeSysfsString(const std::string& path, const std::string& value) {
         return -errno;
     }
     return 0;
+}
+
+bool parseStrictInt(const std::string& s, int32_t* out) {
+    if (!out) {
+        return false;
+    }
+    const char* p = s.c_str();
+    while (*p && std::isspace(static_cast<unsigned char>(*p))) {
+        ++p;
+    }
+    if (*p == '\0') {
+        return false;
+    }
+    errno = 0;
+    char* end = nullptr;
+    long val = std::strtol(p, &end, 10);
+    if (end == p || errno == ERANGE || val < INT32_MIN || val > INT32_MAX) {
+        return false;
+    }
+    while (*end && std::isspace(static_cast<unsigned char>(*end))) {
+        ++end;
+    }
+    if (*end != '\0') {
+        return false;
+    }
+    *out = static_cast<int32_t>(val);
+    return true;
 }
 
 }  // namespace oplus_displaycolor

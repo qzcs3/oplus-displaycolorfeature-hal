@@ -31,7 +31,15 @@ constexpr int32_t SF_SHARPNESS          = 4096;  // 0x1000 SurfaceFlinger handle
 }  // namespace ColorType
 
 struct ColorSysfsPaths {
-    std::string mdnieDir = "/sys/class/mdnie/mdnie";
+    std::string mdnieDir     = "/sys/class/mdnie/mdnie";
+    std::string drmDir       = "/sys/class/drm/card0-DSI-1";
+    std::string backlightDir = "/sys/class/backlight/panel0-backlight";
+};
+
+struct RgbOffset {
+    int32_t r = 0;
+    int32_t g = 0;
+    int32_t b = 0;
 };
 
 class DisplayColorCore {
@@ -48,14 +56,21 @@ public:
     static int32_t mapGamutToMdnieMode(int32_t gamutMode);
 
 private:
+    bool isPanelOnLocked() const;
     void applyPccLocked(const std::vector<int32_t>& inValues);
     void applyPaLocked(const std::vector<int32_t>& inValues);
+    void applyGcLocked(const std::vector<int32_t>& inValues);
     void applyGamutLocked(const std::vector<int32_t>& inValues);
-    void writeWhiteRgbLocked(const std::string& rgb);
+    void flushWhiteRgbLocked();
+    void writeMdnieLocked(const char* leaf, const std::string& val);
 
     ColorSysfsPaths paths_;
     mutable std::mutex mutex_;
     std::unordered_map<int32_t, std::vector<int32_t>> state_;
+    RgbOffset pccOffset_;
+    RgbOffset paOffset_;
+    RgbOffset gcOffset_;
+    RgbOffset gamutOffset_;
 };
 
 }  // namespace oplus_displaycolor
